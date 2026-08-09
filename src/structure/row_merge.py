@@ -72,7 +72,7 @@ def infer_rowspans_from_height(
     *,
     height_ratio: float = 1.6,
 ) -> List[dict]:
-    """Assign rowspan when a tall cell covers empty rows in its column."""
+    """Assign rowspan when a tall cell covers sparse intermediate rows."""
     if len(cells) < 2:
         return cells
 
@@ -101,6 +101,11 @@ def infer_rowspans_from_height(
         for r in range(row + 1, row + span):
             other = by_slot.get((r, col))
             if other is not None and (other.get("text") or "").strip():
+                ok = False
+                break
+            # Do not span across a dense data row (likely a new record).
+            filled = _filled_in_row(cells, r)
+            if len(filled) > 1:
                 ok = False
                 break
         if ok:
