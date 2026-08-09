@@ -1,0 +1,7 @@
+﻿path: D:/ML/table-structure-recognition/data/cell_detection
+train: images/train
+val: images/val
+
+nc: 1
+names:
+  - cell

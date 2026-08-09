@@ -1,0 +1,10 @@
+﻿# Table Structure Recognition — data configs
+# Update `path` if you relocate the project.
+
+path: D:/ML/table-structure-recognition/data/table_detection
+train: images/train
+val: images/val
+
+nc: 1
+names:
+  - table

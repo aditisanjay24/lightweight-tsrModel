@@ -1,0 +1,79 @@
+﻿paths:
+  table_weights: models/table_best.pt
+  cell_weights: models/cell_best.pt
+
+table_detector:
+  model: yolo11n.pt
+  imgsz: 640
+  # Trained table scores are often <0.05 on small datasets; 0.15 filters everything.
+  conf: 0.10
+  iou: 0.45
+  class_name: table
+
+cell_detector:
+  model: yolo11n.pt
+  imgsz: 768
+  conf: 0.20
+  iou: 0.50
+  class_name: cell
+
+crop:
+  pad_ratio: 0.02
+  min_table_area_ratio: 0.01
+
+inference:
+  device: "cpu"
+  save_debug: true
+  debug_dir: outputs/debug
+  max_tables: 2
+  max_cells_per_table: 300
+  max_table_area_ratio: 0.55
+  # Table model may output low scores (~0.01–0.05) on CPU/small datasets; fallback avoids [].
+  table_conf_fallback: 0.001
+  table_conf_relative_floor: 0.5
+  table_conf_absolute_floor: 0.005
+  cell_conf_fallback: 0.001
+  cell_conf_relative_floor: 0.5
+  cell_conf_absolute_floor: 0.03
+
+ocr:
+  lang: en
+  use_angle_cls: true
+  pad_px: 10
+  min_crop_px: 3
+  min_upscale_px: 48
+  max_upscale: 4.0
+  preprocess: true
+  clahe_clip: 2.0
+
+structure:
+  suppress_nested: false
+  recover_empty_cells: true
+  allow_span: false
+  merge_orphan_rows: true
+  orphan_max_fill: 1
+  infer_rowspan: true
+  rowspan_height_ratio: 1.6
+  container_min_children: 2
+  container_contain_thresh: 0.5
+  # Wider gap ratios reduce fake extra columns/rows on noisy detections
+  row_gap_ratio: 0.55
+  col_gap_ratio: 0.55
+  empty_std_thresh: 12.0
+  empty_mean_thresh: 210.0
+  empty_ink_ratio_thresh: 0.025
+
+export:
+  html_title_from_image: true
+
+training:
+  table:
+    epochs: 10
+    batch: 2
+    project: runs/table
+    name: yolo11m_borderless
+  cell:
+    epochs: 20
+    batch: 2
+    project: runs/cell
+    name: yolo11m_cells_borderless
