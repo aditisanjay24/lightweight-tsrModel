@@ -70,8 +70,11 @@ def run_pipeline(
             row_gap_ratio=float(st.get("row_gap_ratio", 0.45)),
             col_gap_ratio=float(st.get("col_gap_ratio", 0.45)),
             allow_span=bool(st.get("allow_span", False)),
+            col_mutex_thresh=float(st.get("col_mutex_thresh", 0.35)),
         )
-        cells = merge_same_slot_cells(cells)
+        cells = merge_same_slot_cells(
+            cells, iou_thresh=float(st.get("slot_merge_iou", 0.3))
+        )
         cells = ocr.enrich_cells(crop, cells)
         structure = decode_table_structure(crop, cells, cfg, cells_prepared=True)
 

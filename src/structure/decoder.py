@@ -10,6 +10,7 @@ import numpy as np
 from src.structure.cell_filter import filter_cell_detections
 from src.structure.graph import build_cell_graph
 from src.structure.grid import assign_grid
+from src.structure.merge import merge_same_slot_cells
 from src.structure.row_merge import infer_rowspans_from_height, merge_orphan_rows
 
 logger = logging.getLogger(__name__)
@@ -145,6 +146,7 @@ def decode_table_structure(
             row_gap_ratio=float(st.get("row_gap_ratio", 0.45)),
             col_gap_ratio=float(st.get("col_gap_ratio", 0.45)),
             allow_span=bool(st.get("allow_span", False)),
+            col_mutex_thresh=float(st.get("col_mutex_thresh", 0.35)),
         )
 
     # Orphan-row merge needs OCR text; skip if texts are still empty.
@@ -153,6 +155,10 @@ def decode_table_structure(
         working = merge_orphan_rows(
             working,
             max_fill=int(st.get("orphan_max_fill", 1)),
+            max_vgap_ratio=float(st.get("orphan_max_vgap_ratio", 1.0)),
+        )
+        working = merge_same_slot_cells(
+            working, iou_thresh=float(st.get("slot_merge_iou", 0.3))
         )
     if st.get("infer_rowspan", True):
         working = infer_rowspans_from_height(

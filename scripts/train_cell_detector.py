@@ -13,20 +13,22 @@ def main():
     cfg = load_config()
     cd = cfg["cell_detector"]
     tr = cfg["training"]["cell"]
-    data_yaml = ROOT / "data" / "cell_detection" / "data.yaml"
+    data_yaml = ROOT / "data" / "cell_full" / "data.yaml"
 
     model = YOLO(cd["model"])
     model.train(
         data=str(data_yaml),
-        epochs=tr["epochs"],
+        epochs=100,
         imgsz=cd["imgsz"],
         batch=tr["batch"],
         project=tr["project"],
         name=tr["name"],
-        mosaic=0.3,
-        workers=0,
-        mixup=0.1,
+        patience=20,
+        mosaic=0.0,
+        mixup=0.0,
+        fliplr=0.0,
         degrees=1.0,
+        workers=0,
     )
 
 

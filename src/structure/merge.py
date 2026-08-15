@@ -3,6 +3,8 @@ from __future__ import annotations
 
 from typing import List
 
+from src.detection.nms import iou
+
 
 def _union_bbox(boxes: List[list[int]]) -> list[int]:
     return [
@@ -13,8 +15,12 @@ def _union_bbox(boxes: List[list[int]]) -> list[int]:
     ]
 
 
-def merge_same_slot_cells(cells: List[dict]) -> List[dict]:
-    """Keep one cell per (row, col); union bboxes and keep best confidence."""
+def merge_same_slot_cells(cells: List[dict], *, iou_thresh: float = 0.3) -> List[dict]:
+    """Keep one cell per (row, col) only when boxes overlap (true duplicates).
+
+    Side-by-side boxes in the same slot are left alone so grid refinement can
+    split the column instead of clubbing Qty+UM into one cell.
+    """
     buckets: dict[tuple[int, int], List[dict]] = {}
     for cell in cells:
         key = (int(cell.get("row", 0)), int(cell.get("col", 0)))
@@ -25,10 +31,27 @@ def merge_same_slot_cells(cells: List[dict]) -> List[dict]:
         if len(group) == 1:
             merged.append(group[0])
             continue
-        best = max(group, key=lambda c: float(c.get("confidence", 0.0)))
-        out = dict(best)
-        out["bbox_local"] = _union_bbox([c["bbox_local"] for c in group])
-        if "bbox_page" in best:
-            out["bbox_page"] = _union_bbox([c.get("bbox_page", c["bbox_local"]) for c in group])
-        merged.append(out)
+        remaining = list(group)
+        while remaining:
+            best = max(remaining, key=lambda c: float(c.get("confidence", 0.0)))
+            remaining.remove(best)
+            overlap = [
+                c for c in remaining
+                if iou(best["bbox_local"], c["bbox_local"]) >= iou_thresh
+            ]
+            for c in overlap:
+                remaining.remove(c)
+            if not overlap:
+                merged.append(best)
+                continue
+            out = dict(best)
+            out["bbox_local"] = _union_bbox(
+                [best["bbox_local"]] + [c["bbox_local"] for c in overlap]
+            )
+            if "bbox_page" in best:
+                out["bbox_page"] = _union_bbox(
+                    [best.get("bbox_page", best["bbox_local"])]
+                    + [c.get("bbox_page", c["bbox_local"]) for c in overlap]
+                )
+            merged.append(out)
     return merged

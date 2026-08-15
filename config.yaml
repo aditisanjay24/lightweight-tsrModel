@@ -1,5 +1,7 @@
 ﻿paths:
   table_weights: models/table_best.pt
+  # cell_best.pt is yolo11m_cells_borderless-7 (mixed full+text boxes, better recall).
+  # Invoice-only full-cell run is at models/cell_full_n.pt (yolo11m_cells_borderless-8).
   cell_weights: models/cell_best.pt
 
 table_detector:
@@ -39,10 +41,15 @@ inference:
 ocr:
   lang: en
   use_angle_cls: true
-  pad_px: 10
+  # Max outward pad (px). Only used when there is empty space before the next cell.
+  pad_px: 8
+  pad_ratio: 0.20
+  # Inward shrink when detections already touch (full-cell boxes on a grid).
+  inset_ratio: 0.06
+  inset_max_px: 6
   min_crop_px: 3
-  min_upscale_px: 48
-  max_upscale: 4.0
+  min_upscale_px: 64
+  max_upscale: 5.0
   preprocess: true
   clahe_clip: 2.0
 
@@ -59,6 +66,12 @@ structure:
   # Wider gap ratios reduce fake extra columns/rows on noisy detections
   row_gap_ratio: 0.55
   col_gap_ratio: 0.55
+  # Merge adjacent columns that rarely co-occur in the same row
+  col_mutex_thresh: 0.35
+  # Only union same-slot boxes that actually overlap (else they are two cells)
+  slot_merge_iou: 0.3
+  # Do not club a sparse row that sits a full line below the previous row
+  orphan_max_vgap_ratio: 1.0
   empty_std_thresh: 12.0
   empty_mean_thresh: 210.0
   empty_ink_ratio_thresh: 0.025

@@ -1,7 +1,7 @@
 """Merge sparse orphan rows that belong with multi-line / rowspan layout."""
 from __future__ import annotations
 
-from typing import Dict, List, Set, Tuple
+from typing import Dict, List, Set
 
 
 def _filled_in_row(cells: List[dict], row: int) -> List[dict]:
@@ -10,18 +10,27 @@ def _filled_in_row(cells: List[dict], row: int) -> List[dict]:
         for c in cells
         if int(c.get("row", -1)) == row
         and not c.get("synthetic")
+        and not c.get("_drop")
         and (c.get("text") or "").strip()
     ]
 
 
-def merge_orphan_rows(cells: List[dict], *, max_fill: int = 1) -> List[dict]:
-    """
-    Attach sparse rows into the previous row when columns do not conflict.
+def _union_bbox(a: List[int], b: List[int]) -> List[int]:
+    return [min(a[0], b[0]), min(a[1], b[1]), max(a[2], b[2]), max(a[3], b[3])]
 
-    Handles cases like:
-      Italy | 15June2012 | Digital single |
-            |             |                | Vae Victis
-    which should become one logical record.
+
+def merge_orphan_rows(
+    cells: List[dict],
+    *,
+    max_fill: int = 1,
+    max_vgap_ratio: float = 1.0,
+) -> List[dict]:
+    """
+    Attach sparse continuation rows into the previous record.
+
+    - Other-column continuation (no conflict): move the orphan up.
+    - Same-column wrapped text (conflict, still close): union bbox/text.
+    - A full row-height gap: leave as a new record.
     """
     if not cells:
         return cells
@@ -30,6 +39,18 @@ def merge_orphan_rows(cells: List[dict], *, max_fill: int = 1) -> List[dict]:
     if not working:
         return cells
 
+    for cell in working:
+        y1, y2 = cell["bbox_local"][1], cell["bbox_local"][3]
+        cell["_y1"] = y1
+        cell["_y2"] = y2
+
+    heights = [
+        max(0, c["_y2"] - c["_y1"])
+        for c in working
+    ]
+    med_h = float(sorted(heights)[len(heights) // 2]) if heights else 1.0
+    max_vgap = max_vgap_ratio * med_h
+
     max_row = max(int(c.get("row", 0)) for c in working)
     drop_rows: Set[int] = set()
 
@@ -37,31 +58,85 @@ def merge_orphan_rows(cells: List[dict], *, max_fill: int = 1) -> List[dict]:
         if row in drop_rows:
             continue
         filled = _filled_in_row(working, row)
-        if not filled or len(filled) > max_fill:
+        prev_row = None
+        prev_filled: List[dict] = []
+        for r in range(row - 1, -1, -1):
+            if r in drop_rows:
+                continue
+            cand = _filled_in_row(working, r)
+            if cand:
+                prev_row = r
+                prev_filled = cand
+                break
+
+        row_boxes = [
+            c for c in working
+            if int(c.get("row", -1)) == row and not c.get("_drop")
+        ]
+        if not row_boxes:
             continue
 
-        prev_filled = _filled_in_row(working, row - 1)
         if not prev_filled:
             continue
 
-        conflict = False
-        for orphan in filled:
-            ocol = int(orphan.get("col", 0))
-            if any(int(p.get("col", -1)) == ocol for p in prev_filled):
-                conflict = True
-                break
-        if conflict:
+        prev_bottom = max(p["_y2"] for p in prev_filled)
+        orphan_top = min(o["_y1"] for o in row_boxes)
+        close = (orphan_top - prev_bottom) <= max_vgap
+
+        if not filled:
+            if close:
+                for cell in row_boxes:
+                    cell["row"] = prev_row
+                    cell["is_header"] = cell["row"] == 0
+                drop_rows.add(row)
             continue
 
+        if len(filled) > max_fill:
+            continue
+        if not close:
+            continue
+
+        prev_by_col = {int(p.get("col", 0)): p for p in prev_filled}
+        conflict = any(int(o.get("col", 0)) in prev_by_col for o in filled)
+        # Same-column wrap: only absorb short fragments, not the next line-item.
+        if conflict and any((c["_y2"] - c["_y1"]) > 1.5 * med_h for c in filled):
+            continue
         for orphan in filled:
-            orphan["row"] = row - 1
-            orphan["is_header"] = orphan["row"] == 0
+            ocol = int(orphan.get("col", 0))
+            prev = prev_by_col.get(ocol)
+            if prev is not None:
+                prev["bbox_local"] = _union_bbox(prev["bbox_local"], orphan["bbox_local"])
+                if "bbox_page" in prev and "bbox_page" in orphan:
+                    prev["bbox_page"] = _union_bbox(prev["bbox_page"], orphan["bbox_page"])
+                prev_text = (prev.get("text") or "").strip()
+                extra = (orphan.get("text") or "").strip()
+                if extra and extra not in prev_text:
+                    prev["text"] = f"{prev_text} {extra}".strip() if prev_text else extra
+                prev["_y2"] = max(prev["_y2"], orphan["_y2"])
+                prev["_y1"] = min(prev["_y1"], orphan["_y1"])
+                orphan["_drop"] = True
+            else:
+                orphan["row"] = prev_row
+                orphan["is_header"] = orphan["row"] == 0
         drop_rows.add(row)
 
-    kept = [c for c in working if int(c.get("row", 0)) not in drop_rows]
+    kept = [
+        c for c in working
+        if not c.get("_drop") and int(c.get("row", 0)) not in drop_rows
+    ]
+    text_rows = {
+        int(c.get("row", 0))
+        for c in kept
+        if (c.get("text") or "").strip()
+    }
+    if text_rows:
+        kept = [c for c in kept if int(c.get("row", 0)) in text_rows]
     used = sorted({int(c.get("row", 0)) for c in kept})
     compact: Dict[int, int] = {old: i for i, old in enumerate(used)}
     for c in kept:
+        c.pop("_drop", None)
+        c.pop("_y1", None)
+        c.pop("_y2", None)
         c["row"] = compact[int(c.get("row", 0))]
         c["is_header"] = c["row"] == 0
     return kept
