@@ -28,7 +28,7 @@ python tools\label_gui.py --mode table
 # or LabelImg (YOLO format, class: table) + import_labelimg.py
 python scripts\split_train_val.py --dataset table
 python scripts\train_table_detector.py
-copy runs\detect\runs\table\yolo11m_borderless-6\weights\best.pt models\table_best.pt
+copy runs\detect\runs\table\yolo11n_borderless\weights\best.pt models\table_best.pt
 ```
 
 ### 2. Label cells (cropped tables)
@@ -38,7 +38,7 @@ python scripts\prepare_cell_crops.py
 python tools\label_gui.py --mode cell --source data\cell_detection\to_label
 python scripts\split_train_val.py --dataset cell
 python scripts\train_cell_detector.py
-copy runs\detect\runs\cell\yolo11m_cells_borderless\weights\best.pt models\cell_best.pt
+copy runs\detect\runs\cell\yolo11n_cells_borderless\weights\best.pt models\cell_best.pt
 ```
 
 ### 3. Run inference

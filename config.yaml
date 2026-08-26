@@ -1,7 +1,7 @@
 ﻿paths:
   table_weights: models/table_best.pt
-  # cell_best.pt is yolo11m_cells_borderless-7 (mixed full+text boxes, better recall).
-  # Invoice-only full-cell run is at models/cell_full_n.pt (yolo11m_cells_borderless-8).
+  # cell_best.pt is yolo11n_cells_borderless-7 (mixed full+text boxes, better recall).
+  # Invoice-only full-cell run is at models/cell_full_n.pt (yolo11n_cells_borderless-8).
   cell_weights: models/cell_best.pt
 
 table_detector:
@@ -84,9 +84,9 @@ training:
     epochs: 10
     batch: 2
     project: runs/table
-    name: yolo11m_borderless
+    name: yolo11n_borderless
   cell:
     epochs: 20
     batch: 2
     project: runs/cell
-    name: yolo11m_cells_borderless
+    name: yolo11n_cells_borderless
