@@ -1,13 +1,13 @@
 # Table Structure Recognition (TSR)
 
-YOLOv11 table detection → YOLOv11 cell detection → (planned) OCR → structure decoder → GNN → HTML.
+YOLOv11 table detection ? YOLOv11 cell detection ? (planned) OCR ? structure decoder ? GNN ? HTML.
 
 **Project path:** `D:\ML\table-structure-recognition`
 
 ## Prerequisites
 
 - **Python 3.10** (recommended on Windows)
-- **8 GB RAM, CPU** — use `yolo11n`, `imgsz: 640`, `batch: 1–2`
+- **8 GB RAM, CPU** � use `yolo11n`, `imgsz: 640`, `batch: 1�2`
 - Weights in `models/table_best.pt` and `models/cell_best.pt` after training
 
 ```powershell
@@ -55,8 +55,8 @@ Debug overlays: `outputs/debug/`
 
 Download a Roboflow export as **YOLOv8/v11 PyTorch TXT** and unzip into:
 
-- `data/roboflow/table-cell-detection/` — full pages with `cell` + `table`
-- `data/roboflow/table-extraction-pdf/` — full pages with **class 1 = table**, **class 2 = cells**
+- `data/roboflow/table-cell-detection/` � full pages with `cell` + `table`
+- `data/roboflow/table-extraction-pdf/` � full pages with **class 1 = table**, **class 2 = cells**
 
 ### Table Cell Detection
 
@@ -83,7 +83,7 @@ python scripts\split_train_val.py --dataset cell
 | Class index | `data.yaml` name | Imported as              |
 | ----------- | ---------------- | ------------------------ |
 | **1**       | `bordered`       | Table crop (one per box) |
-| **2**       | `borderless`     | Cell → class `0` on crop |
+| **2**       | `borderless`     | Cell ? class `0` on crop |
 | 0           | `cell`           | Cell (rarely used)       |
 
 
@@ -93,7 +93,7 @@ Files with class 1 only (tableBordersOnly) are skipped for cell training.
 
 ## Label format
 
-YOLO `.txt` per image: `class_id x_center y_center width height` (normalized 0–1).
+YOLO `.txt` per image: `class_id x_center y_center width height` (normalized 0�1).
 
 - **Table dataset:** class `0` = table (one or more boxes per page)
 - **Cell dataset:** class `0` = cell (one box per logical cell on cropped table)
@@ -135,9 +135,9 @@ Low-confidence fallback runs automatically when nothing passes the threshold (we
 | Slow training                         | `yolo11n`, `imgsz: 640`, `batch: 2`, `workers: 0`                               |
 
 
-**Accuracy** needs **80+ labeled pages** and consistent cell boxes — config tweaks alone are not enough.
+**Accuracy** needs **80+ labeled pages** and consistent cell boxes � config tweaks alone are not enough.
 
-## Phase 2 — full pipeline (OCR + structure + HTML)
+## Phase 2 � full pipeline (OCR + structure + HTML)
 
 After training table and cell detectors, use the main runner script:
 
@@ -156,8 +156,8 @@ python scripts\run_pipeline.py --input data\raw\invoice2.jpg --detect-only
 ```
 
 Outputs per document under `outputs/pipeline/<name>/`:
-- `result.json` — tables, cells, OCR text, row/col, relation graph
-- `result.html` — rendered table
+- `result.json` � tables, cells, OCR text, row/col, relation graph
+- `result.html` � rendered table
 
 Lower-level entry point (single image, fixed paths):
 
@@ -165,7 +165,7 @@ Lower-level entry point (single image, fixed paths):
 python -m src.pipeline.full_pipeline --image data\raw\invoice2.jpg --json-out outputs\result.json --html-out outputs\result.html
 ```
 
-Stages: **table detect** → **cell detect** → **PaddleOCR per cell** → **grid structure + relation graph** → **HTML export**.
+Stages: **table detect** ? **cell detect** ? **PaddleOCR per cell** ? **grid structure + relation graph** ? **HTML export**.
 
 Install OCR runtime (CPU):
 
@@ -177,6 +177,6 @@ pip install paddlepaddle paddleocr
 
 **Note:** Learned transformer/GNN decoders are optional future upgrades; the current structure stage uses heuristic grid decoding with adjacency edges (`graph` in JSON) for downstream use.
 
-## Phase 3 (advanced — not implemented)
+## Phase 3 (advanced � not implemented)
 
 Learned transformer structure decoder and trained GNN on cell relation graphs.
