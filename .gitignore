@@ -10,8 +10,7 @@ wandb/
 !models/.gitkeep
 models/*.pt
 
-# Large / local datasets (keep structure via .gitkeep where needed)
-data/roboflow/
+# Large / local datasets (keep structure via data.yaml + classes.txt only)
 data/raw/
 data/table_detection/images/
 data/table_detection/labels/
@@ -20,8 +19,7 @@ data/cell_detection/images/
 data/cell_detection/labels/
 data/cell_detection/staging/
 data/cell_detection/to_label/
-data/voc/
-ICDAR2019_cTDaR_dataset_supplement/
+data/cell_full/
 output2/
 outputs/
 papers/
@@ -33,3 +31,20 @@ Thumbs.db
 .DS_Store
 *.log
 yolo11*.pt
+
+# Local-only dataset import tooling (kept on disk, not published)
+scripts/import_roboflow.py
+scripts/import_roboflow_pdf.py
+scripts/import_ctdar_xml.py
+scripts/import_labelimg.py
+scripts/import_voc_yolo_staging.py
+scripts/convert_pubtables_voc.py
+scripts/voc_to_yolo.py
+src/dataset/roboflow_pdf_import.py
+src/dataset/ctdar_parse.py
+src/dataset/pubtables_parse.py
+src/dataset/voc_parse.py
+src/dataset/yolo_staging.py
+
+# Local backup of previous README (not published)
+old_readme.md

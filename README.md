@@ -1,17 +1,16 @@
 # Table Structure Recognition (TSR)
 
-YOLOv11 table detection ? YOLOv11 cell detection ? (planned) OCR ? structure decoder ? GNN ? HTML.
-
-**Project path:** `D:\ML\table-structure-recognition`
+Lightweight two-stage pipeline: **YOLOv11n table detection -> YOLOv11n cell detection -> PaddleOCR -> grid structure decoder -> HTML export**.
 
 ## Prerequisites
 
 - **Python 3.10** (recommended on Windows)
-- **8 GB RAM, CPU** — use `yolo11n`, `imgsz: 640`, `batch: 1–2`
-- Weights in `models/table_best.pt` and `models/cell_best.pt` after training
+- **8 GB RAM, CPU** -- use `yolo11n`, `imgsz: 640`, `batch: 1-2`
+- Pretrained weights: `models/table_best.pt` and `models/cell_best.pt` (see [Releases](https://github.com/aditisanjay24/lightweight-tsrModel/releases))
 
 ```powershell
-cd D:\ML\table-structure-recognition
+git clone https://github.com/aditisanjay24/lightweight-tsrModel.git
+cd lightweight-tsrModel
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -U pip
@@ -19,13 +18,61 @@ pip install -r requirements.txt
 pip install paddlepaddle
 ```
 
-## Quick workflow
+## Pipeline stages
+
+| Stage | Module | Status |
+| ----- | ------ | ------ |
+| 1. Table detection | `src/detection/table_detector.py` | Implemented (YOLOv11n) |
+| 2. Cell detection | `src/detection/cell_detector.py` | Implemented (YOLOv11n) |
+| 3. OCR | `src/ocr/cell_ocr.py` | Implemented (PaddleOCR) |
+| 4. Structure decoding | `src/structure/` | Implemented (heuristic grid + relation graph) |
+| 5. HTML export | `src/export/html.py` | Implemented |
+| 6. Learned transformer / GNN decoder | -- | Not implemented (future work) |
+
+End-to-end runner: `scripts/run_pipeline.py`
+
+## Quick start (inference)
+
+Place released weights in `models/`, then:
+
+```powershell
+# Full pipeline: image or PDF -> JSON + HTML
+python scripts\run_pipeline.py --input data\raw\invoice2.jpg
+
+python scripts\run_pipeline.py --input invoice.pdf --pdf-dpi 200
+
+# Detection only (boxes, no OCR/HTML)
+python scripts\run_pipeline.py --input data\raw\invoice2.jpg --detect-only
+```
+
+Outputs under `outputs/pipeline/<name>/`:
+- `result.json` -- tables, cells, OCR text, row/col indices, relation graph
+- `result.html` -- rendered table
+
+Lower-level entry point:
+
+```powershell
+python -m src.pipeline.full_pipeline --image data\raw\invoice2.jpg --json-out outputs\result.json --html-out outputs\result.html
+```
+
+Stages run in order: **table detect -> cell detect -> PaddleOCR per cell -> grid structure + relation graph -> HTML export**.
+
+## Training (optional)
+
+YOLO labels live under `data/table_detection/` and `data/cell_detection/` (images and labels are not shipped in this repo). Layout:
+
+```
+data/<dataset>/
+  data.yaml
+  classes.txt
+  images/train|val/
+  labels/train|val/
+```
 
 ### 1. Label tables (full pages)
 
 ```powershell
 python tools\label_gui.py --mode table
-# or LabelImg (YOLO format, class: table) + import_labelimg.py
 python scripts\split_train_val.py --dataset table
 python scripts\train_table_detector.py
 copy runs\detect\runs\table\yolo11n_borderless\weights\best.pt models\table_best.pt
@@ -41,142 +88,57 @@ python scripts\train_cell_detector.py
 copy runs\detect\runs\cell\yolo11n_cells_borderless\weights\best.pt models\cell_best.pt
 ```
 
-### 3. Run inference
+### Label format
+
+YOLO `.txt` per image: `class_id x_center y_center width height` (normalized 0-1).
+
+- **Table dataset:** class `0` = table
+- **Cell dataset:** class `0` = cell (one box per logical cell on a cropped table)
+
+Verify annotations:
 
 ```powershell
-python -m src.pipeline.detection_stage --image data\raw\invoice2.jpg --json-out outputs\result.json
-```
-
-Options: `--max-tables 2`, `--table-conf 0.01`, `--cell-conf 0.05`
-
-Debug overlays: `outputs/debug/`
-
-## Import Roboflow datasets
-
-Download a Roboflow export as **YOLOv8/v11 PyTorch TXT** and unzip into:
-
-- `data/roboflow/table-cell-detection/` — full pages with `cell` + `table`
-- `data/roboflow/table-extraction-pdf/` — full pages with **class 1 = table**, **class 2 = cells**
-
-### Table Cell Detection
-
-```powershell
-python scripts\import_roboflow.py --dataset-name table-cell-detection --splits train,valid
-```
-
-### Table Extraction PDF (use dedicated importer)
-
-Crops each **class-1** table on the page and transforms **class-2** cells into crop coordinates. Multi-table pages (e.g. two tables on one page) produce one crop per table with all cells inside that table.
-
-```powershell
-python scripts\import_roboflow_pdf.py --dataset-name table-extraction-pdf --splits train,valid
-
-# Draw cell boxes on crops for visual QA
-python scripts\import_roboflow_pdf.py --dataset-name table-extraction-pdf --visualize outputs\debug\pdf_import
-
-python scripts\validate_yolo_labels.py --dataset cell --split staging
-python scripts\split_train_val.py --dataset table
-python scripts\split_train_val.py --dataset cell
-```
-
-
-| Class index | `data.yaml` name | Imported as              |
-| ----------- | ---------------- | ------------------------ |
-| **1**       | `bordered`       | Table crop (one per box) |
-| **2**       | `borderless`     | Cell ? class `0` on crop |
-| 0           | `cell`           | Cell (rarely used)       |
-
-
-Files with class 1 only (tableBordersOnly) are skipped for cell training.
-
-**Note:** Train the **table** model on Table Cell Detection + your invoice labels. PDF dataset is mainly for **cell** training.
-
-## Label format
-
-YOLO `.txt` per image: `class_id x_center y_center width height` (normalized 0–1).
-
-- **Table dataset:** class `0` = table (one or more boxes per page)
-- **Cell dataset:** class `0` = cell (one box per logical cell on cropped table)
-
-### Verify annotations
-
-Check normalization, grid alignment, overlaps, headers, and possibly empty cells; save bbox overlays:
-
-```powershell
-python scripts\verify_annotations.py --image path\to\image.jpg --label path\to\label.txt --out outputs\verify
-
 python scripts\verify_annotations.py --dataset cell --split train --out outputs\verify --limit 50
 ```
 
-Colors: green=OK, cyan=header row, orange=overlap/misalign/merge hint, magenta=empty?, red=normalization error.
+## Data availability
+
+Two datasets were used in the accompanying paper:
+
+- **Table detection:** 1,421 page images (1,080 train / 341 validation)
+- **Cell detection:** 2,506 table-crop images (1,920 train / 586 validation), mixing public content-tight boxes from ICDAR-2019 cTDaR, VOC, and Roboflow with in-house full grid cells
+
+Public source collections remain available from their original publishers. The assembled splits and in-house invoice images are **not** publicly released because they contain proprietary document layouts. Metrics in the paper were computed on those private validation splits. Data may be shared by the corresponding author on reasonable request where licensing allows.
+
+This repository provides inference and training code plus dataset YAML stubs. Use the pretrained weights in GitHub Releases to run the pipeline without rebuilding datasets.
 
 ## Config (`config.yaml`)
 
-
 | Key                    | Default | Purpose                               |
 | ---------------------- | ------- | ------------------------------------- |
-| `inference.max_tables` | 2       | Max tables per page (ITEMS + SUMMARY) |
-| `table_detector.conf`  | 0.01    | Table confidence threshold            |
-| `cell_detector.conf`   | 0.05    | Cell confidence threshold             |
+| `inference.max_tables` | 2       | Max tables per page                   |
+| `table_detector.conf`  | 0.10    | Table confidence threshold            |
+| `cell_detector.conf`   | 0.20    | Cell confidence threshold             |
 | `inference.device`     | cpu     | Use `cpu` on machines without CUDA    |
 
-
-Low-confidence fallback runs automatically when nothing passes the threshold (weak/small models).
+Low-confidence fallback runs automatically when nothing passes the threshold.
 
 ## Troubleshooting
-
 
 | Problem                               | Fix                                                                             |
 | ------------------------------------- | ------------------------------------------------------------------------------- |
 | Output `[]`                           | Lower `table_detector.conf`; ensure `models/table_best.pt` exists               |
-| 5 tables instead of 2                 | Set `inference.max_tables: 2`; retrain with consistent labels                   |
-| Few/no cells                          | Lower `cell_detector.conf`; label all cells on crops; retrain cell model        |
-| `label_gui` SameFileError (cell mode) | Use `--source` folder different from staging, or fixed in latest `label_gui.py` |
+| Too many tables detected              | Set `inference.max_tables: 2`                                                   |
+| Few/no cells                          | Lower `cell_detector.conf`; retrain cell model with consistent labels           |
 | Slow training                         | `yolo11n`, `imgsz: 640`, `batch: 2`, `workers: 0`                               |
 
+## Repository layout
 
-**Accuracy** needs **80+ labeled pages** and consistent cell boxes — config tweaks alone are not enough.
-
-## Phase 2 — full pipeline (OCR + structure + HTML)
-
-After training table and cell detectors, use the main runner script:
-
-```powershell
-# Single image
-python scripts\run_pipeline.py --input data\raw\PMC524480_006_00.jpg
-
-# Folder of images
-python scripts\run_pipeline.py --input data\raw --output outputs\batch
-
-# PDF (installs pypdfium2 via requirements.txt)
-python scripts\run_pipeline.py --input invoice.pdf --pdf-dpi 200
-
-# Detection only (boxes, no OCR/HTML)
-python scripts\run_pipeline.py --input data\raw\invoice2.jpg --detect-only
-```
-
-Outputs per document under `outputs/pipeline/<name>/`:
-- `result.json` — tables, cells, OCR text, row/col, relation graph
-- `result.html` — rendered table
-
-Lower-level entry point (single image, fixed paths):
-
-```powershell
-python -m src.pipeline.full_pipeline --image data\raw\invoice2.jpg --json-out outputs\result.json --html-out outputs\result.html
-```
-
-Stages: **table detect** ? **cell detect** ? **PaddleOCR per cell** ? **grid structure + relation graph** ? **HTML export**.
-
-Install OCR runtime (CPU):
-
-```powershell
-pip install paddlepaddle paddleocr
-```
-
-`config.yaml` sections: `ocr`, `structure`, `export`.
-
-**Note:** Learned transformer/GNN decoders are optional future upgrades; the current structure stage uses heuristic grid decoding with adjacency edges (`graph` in JSON) for downstream use.
-
-## Phase 3 (advanced — not implemented)
-
-Learned transformer structure decoder and trained GNN on cell relation graphs.
+| Path | Purpose |
+| ---- | ------- |
+| `src/detection/` | Table and cell YOLO wrappers |
+| `src/ocr/` | Per-cell PaddleOCR |
+| `src/structure/` | Grid decoding and relation graph |
+| `src/export/` | HTML export |
+| `scripts/run_pipeline.py` | End-to-end runner |
+| `tools/label_gui.py` | Simple bbox labeling UI |
