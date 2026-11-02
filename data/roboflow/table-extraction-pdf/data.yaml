@@ -1,0 +1,9 @@
+names:
+- cell
+- bordered
+- borderless
+path: D:\ML\table-structure-recognition\data\roboflow\table-extraction-pdf
+train: train/images
+val: train/images
+
+#path: D:\ML\table-structure-recognition\data\roboflow\_test_fixture_tcd

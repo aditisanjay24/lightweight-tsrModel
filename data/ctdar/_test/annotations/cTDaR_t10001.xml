@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document filename="cTDaR_t10001.jpg">
+    <table>
+        <Coords points="1447,174 115,174 115,969 1447,969"/>
+        <cell id="0" neighbors="1:T 24:L 27:B">
+            <Coords points="1448,321 1448,334 1430,334 1430,321"/>
+        </cell>
+        <cell id="1" neighbors="0:B 2:L">
+            <Coords points="1441,214 1441,272 1396,272 1396,214"/>
+        </cell>
+        <cell id="22" neighbors="21:R 148:B 178:B">
+            <Coords points="170,257 170,274 115,274 115,257"/>
+        </cell>
+    </table>
+</document>

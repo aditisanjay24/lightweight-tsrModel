@@ -33,6 +33,9 @@ def table_to_html(table: dict, table_index: int = 0) -> str:
                 continue
             cell = _cell_at(cells, row, col)
             if cell is None:
+                # Keep column alignment when a slot has no cell object.
+                cells_html.append('      <td data-empty="true"></td>')
+                covered.add((row, col))
                 continue
 
             rowspan = int(cell.get("rowspan", 1))
@@ -48,7 +51,7 @@ def table_to_html(table: dict, table_index: int = 0) -> str:
                 attrs.append(f'rowspan="{rowspan}"')
             if colspan > 1:
                 attrs.append(f'colspan="{colspan}"')
-            if cell.get("is_empty"):
+            if cell.get("is_empty") or not text.strip():
                 attrs.append('data-empty="true"')
             attr_str = (" " + " ".join(attrs)) if attrs else ""
             cells_html.append(f"      <{tag}{attr_str}>{text}</{tag}>")

@@ -1,0 +1,6 @@
+names:
+- cell
+- table
+path: D:\ML\table-structure-recognition\data\roboflow\table-cell-detection
+train: train/images
+val: train/images
