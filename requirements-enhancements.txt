@@ -1,0 +1,9 @@
+# Optional dependencies for src/enhancements/ (isolated, opt-in features).
+# The core pipeline (requirements.txt) does NOT need these.
+# Install only if you want to use:
+#   - scripts/run_pipeline_with_gemini.py  (Gemini Vision fallback)
+#
+# pip install -r requirements-enhancements.txt
+
+google-genai>=0.3.0
+pillow>=10.0.0

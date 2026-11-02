@@ -1,4 +1,4 @@
-﻿paths:
+paths:
   table_weights: models/table_best.pt
   # cell_best.pt is yolo11n_cells_borderless-7 (mixed full+text boxes, better recall).
   # Invoice-only full-cell run is at models/cell_full_n.pt (yolo11n_cells_borderless-8).
@@ -29,7 +29,8 @@ inference:
   debug_dir: outputs/debug
   max_tables: 2
   max_cells_per_table: 300
-  max_table_area_ratio: 0.55
+  # Delivery challans / full-page grids often land ~0.55–0.70 of the page.
+  max_table_area_ratio: 0.75
   # Table model may output low scores (~0.01–0.05) on CPU/small datasets; fallback avoids [].
   table_conf_fallback: 0.001
   table_conf_relative_floor: 0.5
@@ -37,6 +38,47 @@ inference:
   cell_conf_fallback: 0.001
   cell_conf_relative_floor: 0.5
   cell_conf_absolute_floor: 0.03
+
+# Opt-in only: read by scripts/preprocess_pages.py (src/enhancements/).
+# Not used anywhere in the core pipeline (run_pipeline.py / full_pipeline.py),
+# so leaving this section as-is never changes existing behavior.
+preprocessing:
+  deskew: true
+  denoise: true
+  clahe_clip: 2.0
+  clahe_tile: 8
+  denoise_h: 10.0
+  min_skew_deg: 0.5
+  max_skew_deg: 15.0
+
+# Opt-in only: read by scripts/run_pipeline_with_gemini.py (src/enhancements/).
+# Core pipeline (run_pipeline.py) never reads this section, so leaving it
+# as-is never changes existing behavior.
+# Requires: pip install -r requirements-enhancements.txt
+#           and a GEMINI_API_KEY environment variable.
+gemini_fallback:
+  model: gemini-3.5-flash-lite   # Gemini 3.5 Flash-Lite
+  api_key_env: GEMINI_API_KEY
+  min_text_fill_ratio: 0.4  # below this fraction of filled cells -> use Gemini
+  min_real_cells: 4         # fewer detected cells than this -> use Gemini
+  max_output_tokens: 8192   # enough for typical invoices; lower = lighter request
+  temperature: 0.0
+  request_timeout_s: 25     # hard per-request timeout
+  max_attempts: 2           # retries for transient 503/429 errors only
+  max_total_wait_s: 40      # give up on this table after this much total time
+  # Shrink API payload (main fix for 503 on large table crops):
+  max_image_side: 1024      # downscale longest side before upload
+  jpeg_quality: 72          # JPEG compress (much smaller than raw PNG/PIL)
+  inter_table_delay_s: 2    # pause between tables to avoid burst 503s
+
+# Opt-in only: scripts/run_pipeline_local_repair.py (src/enhancements/local_table_repair.py).
+# Whole-table PaddleOCR + text-to-cell assignment + logical row merge.
+# No cloud API. Core run_pipeline.py never reads this section.
+local_repair:
+  min_ocr_conf: 0.4
+  min_iou: 0.05
+  desc_height_ratio: 1.35   # tall description cells drive row merging
+  replace_weak_only: false  # if true, only overwrite short/empty YOLO OCR text
 
 ocr:
   lang: en
