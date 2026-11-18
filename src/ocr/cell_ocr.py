@@ -123,10 +123,12 @@ class CellOCR:
         if self._available is not None:
             return self._available
         try:
+            import torch  # load Torch DLLs before Paddle; the reverse breaks shm.dll
+            import paddle
             from paddleocr import PaddleOCR
 
             device = self.cfg.get("inference", {}).get("device", "cpu")
-            use_gpu = device not in ("cpu", "")
+            use_gpu = device not in ("cpu", "") and paddle.is_compiled_with_cuda()
             self._engine = PaddleOCR(
                 use_angle_cls=self.use_angle_cls,
                 lang=self.lang,

@@ -1,11 +1,24 @@
+# PubTables-1M v1.0 (Phase A). Set PUBTABLES_ROOT to override root on another machine.
+pubtables:
+  root: "D:/sambasadashiv/PubTables-1M dataset"
+  annotations: "PubTables-1M-Structure/{split}"
+  words: PubTables-1M-Structure/words
+  images:
+    train: PubTables-1M-Structure/images
+    val: PubTables-1M-Structure/images
+    test: images/PubTables-1M-Structure_Images_Test
+  manifests: data/pubtables/manifests
+  yolo_dir: data/pubtables/yolo
+
 paths:
   table_weights: models/table_best.pt
   # cell_best.pt is yolo11n_cells_borderless-7 (mixed full+text boxes, better recall).
   # Invoice-only full-cell run is at models/cell_full_n.pt (yolo11n_cells_borderless-8).
   cell_weights: models/cell_best.pt
+  structure_weights: models/structure_best.pt
 
 table_detector:
-  model: yolo11n.pt
+  model: yolo11m.pt
   imgsz: 640
   # Trained table scores are often <0.05 on small datasets; 0.15 filters everything.
   conf: 0.10
@@ -13,18 +26,46 @@ table_detector:
   class_name: table
 
 cell_detector:
-  model: yolo11n.pt
+  model: yolo11m.pt
   imgsz: 768
   conf: 0.20
   iou: 0.50
   class_name: cell
+
+# Phase B: five-class PubTables structure detector (rows/cols/spans/headers).
+# Selected on structure_val only. Do not tune on structure_test.
+# conf = row / column / column header. span_conf = spanning cell + projected
+# row header. Frozen on structure_val span sweep (2026-11-18): simple fake
+# spans 49->23, complex TEDS-struct 0.9206->0.9211. Do not retune on test.
+structure_detector:
+  model: yolo11m.pt
+  imgsz: 640
+  conf: 0.15
+  span_conf: 0.35
+  iou: 0.50
+  span_iob: 0.5
+
+# Prediction-only. Ground-truth HTML stays at Phase A defaults (fill holes,
+# no PRH width gate, no word veto). Frozen on structure_val decoder-rule
+# ablation (2026-11-18): fill_holes=false (largest solid rectangle; TEDS-struct
+# 0.9211->0.9217, span R 0.598->0.601). PRH width and word veto not frozen:
+# width gate cut 2 fakes but dropped 56 PRHs (TEDS 0.9163); naive word veto
+# cut fakes 23->10 but span R 0.598->0.473 (over the 0.01 TEDS budget).
+# Do not retune on test.
+structure_decoder:
+  prh_min_col_frac: 0.0
+  fill_holes: false
+  word_veto: false
+  # Word-gap row split (0 = off). Set only from scripts/sweep_row_split.py on val.
+  row_split_gap: 0.0
+  row_split_col_frac: 0.5
 
 crop:
   pad_ratio: 0.02
   min_table_area_ratio: 0.01
 
 inference:
-  device: "cpu"
+  device: "0"
   save_debug: true
   debug_dir: outputs/debug
   max_tables: 2
@@ -124,11 +165,18 @@ export:
 training:
   table:
     epochs: 10
-    batch: 2
+    batch: 1
     project: runs/table
-    name: yolo11n_borderless
+    name: yolo11m_borderless
   cell:
     epochs: 20
-    batch: 2
+    batch: 1
     project: runs/cell
-    name: yolo11n_cells_borderless
+    name: yolo11m_cells_borderless
+  structure:
+    epochs: 30
+    batch: 2
+    patience: 10
+    workers: 2
+    project: runs/structure
+    name: yolo11m_pubtables

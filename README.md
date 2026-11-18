@@ -1,11 +1,11 @@
 # Table Structure Recognition (TSR)
 
-Lightweight two-stage pipeline: **YOLOv11n table detection -> YOLOv11n cell detection -> PaddleOCR -> grid structure decoder -> HTML export**.
+Lightweight two-stage pipeline: **YOLOv11m table detection -> YOLOv11m cell detection -> PaddleOCR -> grid structure decoder -> HTML export**.
 
 ## Prerequisites
 
 - **Python 3.10** (recommended on Windows)
-- **8 GB RAM, CPU** -- use `yolo11n`, `imgsz: 640`, `batch: 1-2`
+- **NVIDIA GPU** -- `inference.device: "0"`, `yolo11m`, `imgsz: 640`, `batch: 1` (6 GB VRAM)
 - Pretrained weights: `models/table_best.pt` and `models/cell_best.pt` (see [Releases](https://github.com/aditisanjay24/lightweight-tsrModel/releases))
 
 ```powershell
@@ -15,15 +15,15 @@ python -m venv .venv
 .\.venv\Scripts\activate
 pip install -U pip
 pip install -r requirements.txt
-pip install paddlepaddle
+pip install -r requirements-cuda.txt
 ```
 
 ## Pipeline stages
 
 | Stage | Module | Status |
 | ----- | ------ | ------ |
-| 1. Table detection | `src/detection/table_detector.py` | Implemented (YOLOv11n) |
-| 2. Cell detection | `src/detection/cell_detector.py` | Implemented (YOLOv11n) |
+| 1. Table detection | `src/detection/table_detector.py` | Implemented (YOLOv11m) |
+| 2. Cell detection | `src/detection/cell_detector.py` | Implemented (YOLOv11m) |
 | 3. OCR | `src/ocr/cell_ocr.py` | Implemented (PaddleOCR) |
 | 4. Structure decoding | `src/structure/` | Implemented (heuristic grid + relation graph) |
 | 5. HTML export | `src/export/html.py` | Implemented |
@@ -75,7 +75,7 @@ data/<dataset>/
 python tools\label_gui.py --mode table
 python scripts\split_train_val.py --dataset table
 python scripts\train_table_detector.py
-copy runs\detect\runs\table\yolo11n_borderless\weights\best.pt models\table_best.pt
+copy runs\detect\runs\table\yolo11m_borderless\weights\best.pt models\table_best.pt
 ```
 
 ### 2. Label cells (cropped tables)
@@ -85,7 +85,7 @@ python scripts\prepare_cell_crops.py
 python tools\label_gui.py --mode cell --source data\cell_detection\to_label
 python scripts\split_train_val.py --dataset cell
 python scripts\train_cell_detector.py
-copy runs\detect\runs\cell\yolo11n_cells_borderless\weights\best.pt models\cell_best.pt
+copy runs\detect\runs\cell\yolo11m_cells_borderless\weights\best.pt models\cell_best.pt
 ```
 
 ### Label format
@@ -119,7 +119,7 @@ This repository provides inference and training code plus dataset YAML stubs. Us
 | `inference.max_tables` | 2       | Max tables per page                   |
 | `table_detector.conf`  | 0.10    | Table confidence threshold            |
 | `cell_detector.conf`   | 0.20    | Cell confidence threshold             |
-| `inference.device`     | cpu     | Use `cpu` on machines without CUDA    |
+| `inference.device`     | 0       | GPU 0. Set `cpu` only when CUDA is unavailable |
 
 Low-confidence fallback runs automatically when nothing passes the threshold.
 
@@ -130,7 +130,7 @@ Low-confidence fallback runs automatically when nothing passes the threshold.
 | Output `[]`                           | Lower `table_detector.conf`; ensure `models/table_best.pt` exists               |
 | Too many tables detected              | Set `inference.max_tables: 2`                                                   |
 | Few/no cells                          | Lower `cell_detector.conf`; retrain cell model with consistent labels           |
-| Slow training                         | `yolo11n`, `imgsz: 640`, `batch: 2`, `workers: 0`                               |
+| Slow training                         | `yolo11m`, `imgsz: 640`, `batch: 1`, `workers: 0`                               |
 
 ## Repository layout
 

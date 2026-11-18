@@ -27,6 +27,7 @@ def main():
         degrees=2.0,
         workers=0,
         perspective=0.0,
+        device=cfg["inference"]["device"],
     )
 
 

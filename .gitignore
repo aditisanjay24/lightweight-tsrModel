@@ -20,6 +20,7 @@ data/cell_detection/labels/
 data/cell_detection/staging/
 data/cell_detection/to_label/
 data/cell_full/
+data/pubtables/yolo/
 output2/
 outputs/
 papers/

@@ -29,6 +29,7 @@ def main():
         fliplr=0.0,
         degrees=1.0,
         workers=0,
+        device=cfg["inference"]["device"],
     )
 
 
