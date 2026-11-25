@@ -21,6 +21,7 @@ Prediction-only knobs (ground-truth HTML stays at the Phase A defaults):
 from __future__ import annotations
 
 import html
+from pathlib import Path
 from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 
 Box = Sequence[float]
@@ -140,6 +141,7 @@ def pred_decode_kwargs(cfg: dict, *, span_iob: Optional[float] = None) -> dict:
     """Kwargs for predicted boxes. Ground-truth decode must not use these."""
     sd = cfg.get("structure_detector", {})
     dec = cfg.get("structure_decoder", {})
+    merge_path = dec.get("learned_merge_weights")
     return {
         "span_iob": float(span_iob if span_iob is not None else sd.get("span_iob", 0.5)),
         "prh_min_col_frac": float(dec.get("prh_min_col_frac", 0.0)),
@@ -147,6 +149,16 @@ def pred_decode_kwargs(cfg: dict, *, span_iob: Optional[float] = None) -> dict:
         "word_veto": bool(dec.get("word_veto", False)),
         "row_split_gap": float(dec.get("row_split_gap", 0.0)),
         "row_split_col_frac": float(dec.get("row_split_col_frac", 0.5)),
+        "learned_merge": bool(dec.get("learned_merge", False)),
+        "learned_merge_weights": str(merge_path) if merge_path else None,
+        "learned_merge_threshold": float(dec.get("learned_merge_threshold", 0.5)),
+        "learned_merge_mode": str(dec.get("learned_merge_mode", "hybrid")),
+        "learned_merge_add_weights": (
+            str(dec["learned_merge_add_weights"])
+            if dec.get("learned_merge_add_weights")
+            else None
+        ),
+        "learned_merge_add_threshold": float(dec.get("learned_merge_add_threshold", 0.5)),
     }
 
 
@@ -234,6 +246,14 @@ def decode_structure(
     row_split_gap: float = 0.0,
     row_split_col_frac: float = 0.5,
     words: Optional[List[dict]] = None,
+    learned_merge: bool = False,
+    learned_merge_weights: Optional[str] = None,
+    learned_merge_threshold: Optional[float] = None,
+    learned_merge_model: Optional[object] = None,
+    learned_merge_mode: str = "hybrid",
+    learned_merge_add_weights: Optional[str] = None,
+    learned_merge_add_threshold: Optional[float] = None,
+    learned_merge_add_model: Optional[object] = None,
 ) -> dict:
     by_label: Dict[str, List[dict]] = {}
     for obj in objects:
@@ -257,6 +277,8 @@ def decode_structure(
         "dropped_not_rect": 0,
         "dropped_word_veto": 0,
         "split_rows": split_rows,
+        "learned_merge_edges": 0,
+        "learned_merge_veto": 0,
     }
     if not rows or not cols:
         return result
@@ -275,71 +297,137 @@ def decode_structure(
     header_rows = list(range(max(header_hits) + 1)) if header_hits else []
     result["header_rows"] = header_rows
 
-    def by_score(items: List[dict]) -> List[dict]:
-        return sorted(items, key=lambda o: -o.get("score", 1.0))
+    # Only an explicit flag or an in-memory model turns this on. A weights path
+    # in config alone must not replace the frozen hard-span decoder.
+    use_learned = bool(learned_merge_model) or bool(learned_merge)
+    merge_model = None
+    if use_learned:
+        from src.pubtables.learned_merge import MergeModel
 
-    candidates: List[Tuple[dict, bool]] = (
-        [(o, True) for o in by_score(by_label.get("table projected row header", []))]
-        + [(o, False) for o in by_score(by_label.get("table spanning cell", []))]
-    )
+        merge_model = learned_merge_model
+        if merge_model is None:
+            if not learned_merge_weights:
+                raise ValueError("learned_merge=true requires learned_merge_weights or learned_merge_model")
+            merge_model = MergeModel.load(Path(learned_merge_weights))
+        if learned_merge_threshold is not None:
+            merge_model.threshold = float(learned_merge_threshold)
 
-    slot_text: Dict[Cell, str] = {}
-    if word_veto and words:
-        slot_text = _grid_slot_text(grid, words)
-
-    claimed: set = set()
     cells: List[dict] = []
-    for box, is_prh in candidates:
-        covered = [
-            (ri, ci)
-            for ri in range(len(rows))
-            for ci in range(len(cols))
-            if iob(grid[ri][ci], box["bbox"]) >= span_iob
-        ]
-        if not covered:
-            result["dropped_spans"] += 1
-            continue
-        if fill_holes:
-            rect = _bounding_rect(covered)
-        else:
-            free = [rc for rc in covered if rc not in claimed]
-            rect = _largest_solid_rect(free)
-            if len(rect) <= 1:
-                result["dropped_spans"] += 1
-                result["dropped_not_rect"] += 1
-                continue
-        if any(rc in claimed for rc in rect):
-            result["dropped_spans"] += 1
-            continue
-        r0 = min(r for r, _ in rect)
-        r1 = max(r for r, _ in rect)
-        c0 = min(c for _, c in rect)
-        c1 = max(c for _, c in rect)
-        n_span_cols = c1 - c0 + 1
-        if is_prh and n_span_cols / len(cols) < prh_min_col_frac:
-            result["dropped_spans"] += 1
-            result["dropped_prh_narrow"] += 1
-            continue
-        if word_veto and _word_conflict(rect, slot_text):
-            result["dropped_spans"] += 1
-            result["dropped_word_veto"] += 1
-            continue
-        claimed.update(rect)
-        cells.append(
-            {
-                "row_nums": list(range(r0, r1 + 1)),
-                "column_nums": list(range(c0, c1 + 1)),
-                "is_projected_row_header": is_prh,
-            }
-        )
-        result["placed_spans"] += 1
+    mode = (learned_merge_mode or "hybrid").lower()
+    if use_learned and mode == "replace":
+        from src.pubtables.learned_merge import apply_learned_merge
 
-    for ri in range(len(rows)):
-        for ci in range(len(cols)):
-            if (ri, ci) not in claimed:
-                cells.append(
-                    {"row_nums": [ri], "column_nums": [ci], "is_projected_row_header": False}
+        cells, n_merged = apply_learned_merge(
+            grid,
+            words or [],
+            by_label.get("table spanning cell", []),
+            by_label.get("table projected row header", []),
+            merge_model,
+        )
+        result["placed_spans"] = n_merged
+        result["learned_merge_edges"] = n_merged
+    else:
+        def by_score(items: List[dict]) -> List[dict]:
+            return sorted(items, key=lambda o: -o.get("score", 1.0))
+
+        candidates: List[Tuple[dict, bool]] = (
+            [(o, True) for o in by_score(by_label.get("table projected row header", []))]
+            + [(o, False) for o in by_score(by_label.get("table spanning cell", []))]
+        )
+
+        slot_text: Dict[Cell, str] = {}
+        if word_veto and words:
+            slot_text = _grid_slot_text(grid, words)
+
+        claimed: set = set()
+        for box, is_prh in candidates:
+            covered = [
+                (ri, ci)
+                for ri in range(len(rows))
+                for ci in range(len(cols))
+                if iob(grid[ri][ci], box["bbox"]) >= span_iob
+            ]
+            if not covered:
+                result["dropped_spans"] += 1
+                continue
+            if fill_holes:
+                rect = _bounding_rect(covered)
+            else:
+                free = [rc for rc in covered if rc not in claimed]
+                rect = _largest_solid_rect(free)
+                if len(rect) <= 1:
+                    result["dropped_spans"] += 1
+                    result["dropped_not_rect"] += 1
+                    continue
+            if any(rc in claimed for rc in rect):
+                result["dropped_spans"] += 1
+                continue
+            r0 = min(r for r, _ in rect)
+            r1 = max(r for r, _ in rect)
+            c0 = min(c for _, c in rect)
+            c1 = max(c for _, c in rect)
+            n_span_cols = c1 - c0 + 1
+            if is_prh and n_span_cols / len(cols) < prh_min_col_frac:
+                result["dropped_spans"] += 1
+                result["dropped_prh_narrow"] += 1
+                continue
+            if word_veto and _word_conflict(rect, slot_text):
+                result["dropped_spans"] += 1
+                result["dropped_word_veto"] += 1
+                continue
+            claimed.update(rect)
+            cells.append(
+                {
+                    "row_nums": list(range(r0, r1 + 1)),
+                    "column_nums": list(range(c0, c1 + 1)),
+                    "is_projected_row_header": is_prh,
+                }
+            )
+            result["placed_spans"] += 1
+
+        for ri in range(len(rows)):
+            for ci in range(len(cols)):
+                if (ri, ci) not in claimed:
+                    cells.append(
+                        {"row_nums": [ri], "column_nums": [ci], "is_projected_row_header": False}
+                    )
+
+        if use_learned and mode in ("hybrid", "add", "stack"):
+            from src.pubtables.learned_merge import MergeModel, hybrid_add_merges, veto_hard_span_edges
+
+            if mode in ("hybrid", "stack"):
+                cells, n_veto = veto_hard_span_edges(
+                    cells,
+                    grid,
+                    words or [],
+                    by_label.get("table spanning cell", []),
+                    by_label.get("table projected row header", []),
+                    merge_model,
                 )
+                result["learned_merge_veto"] = n_veto
+                result["placed_spans"] = max(0, result["placed_spans"] - n_veto)
+
+            add_model = learned_merge_add_model
+            if add_model is None and learned_merge_add_weights:
+                add_model = MergeModel.load(Path(learned_merge_add_weights))
+                if learned_merge_add_threshold is not None:
+                    add_model.threshold = float(learned_merge_add_threshold)
+            if add_model is None:
+                # Same head for add (legacy hybrid / plain add).
+                add_model = merge_model
+            elif learned_merge_add_threshold is not None and learned_merge_add_model is not None:
+                add_model.threshold = float(learned_merge_add_threshold)
+
+            cells, n_add = hybrid_add_merges(
+                cells,
+                grid,
+                words or [],
+                by_label.get("table spanning cell", []),
+                by_label.get("table projected row header", []),
+                add_model,
+            )
+            result["learned_merge_edges"] = n_add
+            result["placed_spans"] += n_add
 
     header_set = set(header_rows)
     for cell in cells:

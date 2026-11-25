@@ -1,0 +1,88 @@
+{
+  "utc": "2026-11-20T06:42:01.242282+00:00",
+  "git": "d6228028c09382fc83adfa65dba5e30a3208dc5c",
+  "pairs": "outputs\\phase_b\\merge\\merge_train_pairs.npz",
+  "val_dump": "outputs\\phase_b\\merge\\val_boxes_12k.jsonl",
+  "out": "models\\merge_logit.joblib",
+  "mode": "hybrid",
+  "threshold": 0.9,
+  "teds_budget": 0.01,
+  "baseline": {
+    "all": {
+      "teds_struct": 0.9583
+    },
+    "complex": {
+      "span_precision": 0.7874,
+      "span_recall": 0.6957,
+      "teds_struct": 0.9426
+    },
+    "simple": {}
+  },
+  "selected": {
+    "simple": {
+      "tables": 238,
+      "teds": 0.9723,
+      "teds_struct": 0.976,
+      "grits_top": 0.9834,
+      "grits_con": 0.9797,
+      "grits_loc": 0.9299,
+      "span_precision": 0.0,
+      "span_recall": 1.0,
+      "spans_true": 0,
+      "spans_pred": 25,
+      "spans_matched": 0
+    },
+    "complex": {
+      "tables": 262,
+      "teds": 0.941,
+      "teds_struct": 0.9442,
+      "grits_top": 0.9601,
+      "grits_con": 0.9619,
+      "grits_loc": 0.9121,
+      "span_precision": 0.8025,
+      "span_recall": 0.6879,
+      "spans_true": 1400,
+      "spans_pred": 1200,
+      "spans_matched": 963
+    },
+    "all": {
+      "tables": 500,
+      "teds": 0.9559,
+      "teds_struct": 0.9593,
+      "grits_top": 0.9712,
+      "grits_con": 0.9704,
+      "grits_loc": 0.9206,
+      "span_precision": 0.7861,
+      "span_recall": 0.6879,
+      "spans_true": 1400,
+      "spans_pred": 1225,
+      "spans_matched": 963
+    }
+  },
+  "coef": {
+    "is_horizontal": -0.4077131309868215,
+    "gap_norm": 0.01139714561943262,
+    "w1_norm": -0.07858074554875123,
+    "h1_norm": -0.11654124714781024,
+    "w2_norm": 0.13583536203182334,
+    "h2_norm": 0.035155746282062195,
+    "area_ratio": -0.16144724211397068,
+    "row_frac": -0.1336532553217071,
+    "col_frac": 0.009080505670822404,
+    "both_empty": 0.5139975539700136,
+    "one_empty": 0.3501369035558006,
+    "text_len_ratio": -0.3432825469716864,
+    "text_exact": -0.508814459757798,
+    "text_conflict": -0.316940024234935,
+    "span_iob1": -0.307076259375151,
+    "span_iob2": -0.04699100665747264,
+    "span_iob_min": 0.8913545790909735,
+    "span_same_box": -0.5464055533860697,
+    "span_best_score": 1.1082022399428177,
+    "prh_iob1": -0.19747842445596764,
+    "prh_iob2": -0.25662744936966203,
+    "prh_iob_min": 0.9707558511405018,
+    "prh_same_box": -0.8152834141753396,
+    "prh_best_score": 1.366216794145807
+  }
+}

@@ -1,0 +1,5 @@
+# UniTable-Large structure bake-off (scripts/eval_unitable_split.py).
+# Clone https://github.com/poloclub/unitable next to this repo and download
+# unitable_large_structure.pt from https://huggingface.co/poloclub/UniTable
+jsonlines
+einops

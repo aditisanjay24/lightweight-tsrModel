@@ -51,12 +51,29 @@ def main() -> int:
     p.add_argument("--imgsz", type=int, default=sd["imgsz"])
     p.add_argument("--device", default=cfg["inference"]["device"])
     p.add_argument("--name", default=tr["name"])
+    p.add_argument("--data", type=Path, default=None, help="Ultralytics dataset yaml")
+    p.add_argument(
+        "--copy-to",
+        type=Path,
+        default=None,
+        help="where to copy best.pt; default config paths.structure_weights",
+    )
+    p.add_argument("--workers", type=int, default=int(tr.get("workers", 0)))
     p.add_argument("--resume", action="store_true")
+    p.add_argument(
+        "--weights",
+        type=Path,
+        default=None,
+        help="start from these weights instead of yolo11m.pt (fine-tune; ignored with --resume)",
+    )
+    p.add_argument("--lr0", type=float, default=None, help="initial LR; default Ultralytics 0.01")
+    p.add_argument("--cls", type=float, default=None, help="classification loss gain")
+    p.add_argument("--patience", type=int, default=None)
     args = p.parse_args()
 
     from ultralytics import YOLO
 
-    data_yaml = ROOT / cfg["pubtables"]["yolo_dir"] / "structure.yaml"
+    data_yaml = args.data or (ROOT / cfg["pubtables"]["yolo_dir"] / "structure.yaml")
     if not data_yaml.exists():
         raise SystemExit(f"missing {data_yaml}; run scripts/pubtables_to_yolo.py")
 
@@ -67,19 +84,23 @@ def main() -> int:
         if not ckpt.exists():
             raise SystemExit(f"--resume set but missing {ckpt}")
         model = YOLO(str(ckpt))
+    elif args.weights:
+        if not args.weights.exists():
+            raise SystemExit(f"missing --weights {args.weights}")
+        model = YOLO(str(args.weights))
     else:
         model = YOLO(sd["model"])
-    results = model.train(
+    train_kw = dict(
         data=str(data_yaml),
         epochs=args.epochs,
         imgsz=args.imgsz,
         batch=args.batch,
-        patience=tr.get("patience", 10),
+        patience=args.patience if args.patience is not None else tr.get("patience", 10),
         project=tr["project"],
         name=args.name,
         exist_ok=True,
         device=args.device,
-        workers=tr.get("workers", 2),
+        workers=args.workers,
         amp=True,
         mosaic=0.1,
         mixup=0.0,
@@ -92,13 +113,26 @@ def main() -> int:
         scale=0.2,
         translate=0.05,
         close_mosaic=5,
-        plots=not args.resume,
+        plots=False,
         resume=args.resume,
     )
+    if args.lr0 is not None:
+        train_kw["lr0"] = args.lr0
+    if args.cls is not None:
+        train_kw["cls"] = args.cls
+    # Resume must not re-apply argparse defaults (imgsz 640, lr0 0.01, cls 0.5).
+    # Those overrides restart the run and drop a 768 fine-tune back to 640.
+    if args.resume:
+        resume_kw = {"resume": True}
+        if args.patience is not None:
+            resume_kw["patience"] = args.patience
+        results = model.train(**resume_kw)
+    else:
+        results = model.train(**train_kw)
 
     save_dir = Path(results.save_dir)
     best = save_dir / "weights" / "best.pt"
-    dest = ROOT / cfg["paths"]["structure_weights"]
+    dest = args.copy_to or (ROOT / cfg["paths"]["structure_weights"])
     dest.parent.mkdir(parents=True, exist_ok=True)
     if best.exists():
         shutil.copy2(best, dest)
@@ -115,7 +149,9 @@ def main() -> int:
         "batch": args.batch,
         "imgsz": args.imgsz,
         "device": str(args.device),
-        "model": sd["model"],
+        "model": str(args.weights or sd["model"]),
+        "lr0": args.lr0,
+        "cls": args.cls,
         "names": list(getattr(results, "names", {}).values()) if getattr(results, "names", None) else None,
     }
     (save_dir / "phase_b_run.json").write_text(json.dumps(stamp, indent=2), encoding="utf-8")

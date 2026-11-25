@@ -63,6 +63,9 @@ def main() -> int:
     p.add_argument("--imgsz", type=int, default=sd["imgsz"])
     p.add_argument("--device", default=cfg["inference"]["device"])
     p.add_argument("--allow-test", action="store_true")
+    p.add_argument("--learned-merge", action="store_true", help="use config learned_merge weights")
+    p.add_argument("--merge-weights", type=Path, default=None)
+    p.add_argument("--merge-threshold", type=float, default=None)
     p.add_argument("--out", type=Path, default=None)
     args = p.parse_args()
 
@@ -85,6 +88,14 @@ def main() -> int:
     model = YOLO(str(weights))
     teds_full, teds_struct = TEDS(), TEDS(structure_only=True)
     decode_kw = pred_decode_kwargs(cfg, span_iob=args.span_iob)
+    if args.learned_merge:
+        decode_kw["learned_merge"] = True
+        if args.merge_weights is not None:
+            decode_kw["learned_merge_weights"] = str(args.merge_weights)
+        if args.merge_threshold is not None:
+            decode_kw["learned_merge_threshold"] = float(args.merge_threshold)
+        if not decode_kw.get("learned_merge_weights"):
+            raise SystemExit("--learned-merge needs learned_merge_weights in config or --merge-weights")
     per_table = []
     started = time.time()
 

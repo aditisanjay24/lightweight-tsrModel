@@ -1,0 +1,4 @@
+# Same-image TATR bake-off (scripts/eval_tatr_split.py).
+# Install into the existing .venv; do not upgrade torch.
+transformers>=4.36,<5
+timm>=0.9
