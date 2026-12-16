@@ -1,16 +1,40 @@
-# Table Structure Recognition (TSR)
+# Lightweight table structure recognition
 
-Lightweight two-stage pipeline: **YOLOv11m table detection -> YOLOv11m cell detection -> PaddleOCR -> grid structure decoder -> HTML export**.
+A two-stage pipeline for table structure recognition (TSR): a **YOLO11m** detector predicts five structural box classes, then a **frozen geometric decoder** turns those boxes into HTML. Every row, column, header, and span remains an inspectable box.
 
-## Prerequisites
+This branch (`phase-b-pubtables-structure`) is the code for the IJDAR manuscript *A Lightweight Detection Pipeline with a Frozen Geometric Decoder for Table Structure Recognition*. Evaluation is **structure-only** (official table crops, official word boxes, no OCR).
 
-- **Python 3.10** (recommended on Windows)
-- **NVIDIA GPU** -- `inference.device: "0"`, `yolo11m`, `imgsz: 640`, `batch: 1` (6 GB VRAM)
-- Pretrained weights: `models/table_best.pt` and `models/cell_best.pt` (see [Releases](https://github.com/aditisanjay24/lightweight-tsrModel/releases))
+Model weights are not stored in this repository.
+
+## Pipeline
+
+1. **Detector (YOLO11m, 20.1M parameters).** Five classes, in index order: table row, table column, table spanning cell, table column header, table projected row header (PRH). Input size 640, confidence 0.15, NMS IoU 0.50.
+2. **Frozen decoder.** Duplicate row/column bands are dropped; grid slots are \(R_i \cap C_j\); header rows and spans are assigned by intersection-over-box (\(\tau = 0.5\)), keeping the largest solid rectangle of slots. An optional logistic neighbour-merge classifier (hybrid, threshold 0.90) may add or veto merges. Decoder knobs were fixed on PubTables-1M validation data and are not changed after test lists are unsealed.
+3. **Word assignment.** Official word boxes are assigned by \(\arg\max\) IoB \(\ge 0.5\). No optical character recognition is used.
+
+## Datasets
+
+Both datasets use the same five PASCAL VOC structure classes. Images and XML are **not** shipped here; download them from the publishers and set `pubtables.root` in `config.yaml` (or `PUBTABLES_ROOT`) to the local PubTables-1M root.
+
+| Dataset | Domain | What we use | Frozen lists in this repo |
+| --- | --- | --- | --- |
+| [PubTables-1M](https://huggingface.co/datasets/bsmock/pubtables-1m) v1.0 | scientific articles (PMC) | official structure crops | `data/pubtables/manifests/` |
+| [FinTabNet.c](https://huggingface.co/datasets/bsmock/FinTabNet.c) | financial filings (S&P 500) | canonicalised FinTabNet in PubTables format | `data/fintabnet/manifests/` |
+
+**PubTables-1M.** Document-level official splits. Our unique training list is 32,000 tables (`structure_train_32k.txt`; oversampled to 91,197 training entries on spans/PRHs). Validation is 500 tables; test is 1,000 tables (409 simple / 591 complex). A table is complex if the annotation has at least one spanning cell or PRH.
+
+**FinTabNet.c.** Official training / validation / test sizes are 78,536 / 9,650 / 9,289. Our evaluation lists are 500 validation and 1,000 test tables (seed 20261130; 337 simple / 663 complex). The detector was trained on **all** 78,536 training tables. FinTabNet.c training crops have a ~30 pixel margin; validation and test crops are tight, so **our model only** trims empty border and adds a 30-pixel white border at inference. TATR, TableFormer, and UniTable were scored on the official crops as published.
+
+Public source collections stay with their original licenses. This repository stores identifier lists and code, not the images.
+
+## Setup
+
+Python 3.10, NVIDIA GPU (the paper runs used a single RTX 3050 Laptop 6 GB).
 
 ```powershell
 git clone https://github.com/aditisanjay24/lightweight-tsrModel.git
 cd lightweight-tsrModel
+git switch phase-b-pubtables-structure
 python -m venv .venv
 .\.venv\Scripts\activate
 pip install -U pip
@@ -18,127 +42,66 @@ pip install -r requirements.txt
 pip install -r requirements-cuda.txt
 ```
 
-## Pipeline stages
+Place detector weights at `models/structure_best.pt` (or pass `--weights`). Hybrid merge uses `models/merge_logit.joblib`, which is in the repository.
 
-| Stage | Module | Status |
-| ----- | ------ | ------ |
-| 1. Table detection | `src/detection/table_detector.py` | Implemented (YOLOv11m) |
-| 2. Cell detection | `src/detection/cell_detector.py` | Implemented (YOLOv11m) |
-| 3. OCR | `src/ocr/cell_ocr.py` | Implemented (PaddleOCR) |
-| 4. Structure decoding | `src/structure/` | Implemented (heuristic grid + relation graph) |
-| 5. HTML export | `src/export/html.py` | Implemented |
-| 6. Learned transformer / GNN decoder | -- | Not implemented (future work) |
+For the TATR bake-off: `pip install -r requirements-tatr.txt`.  
+For UniTable-Large: `pip install -r requirements-unitable.txt`.
 
-End-to-end runner: `scripts/run_pipeline.py`
+## Train and evaluate (PubTables-1M)
 
-## Quick start (inference)
-
-Place released weights in `models/`, then:
+Convert official VOC crops to YOLO (once), then train. Checkpoints are selected on **validation only**.
 
 ```powershell
-# Full pipeline: image or PDF -> JSON + HTML
-python scripts\run_pipeline.py --input data\raw\invoice2.jpg
-
-python scripts\run_pipeline.py --input invoice.pdf --pdf-dpi 200
-
-# Detection only (boxes, no OCR/HTML)
-python scripts\run_pipeline.py --input data\raw\invoice2.jpg --detect-only
+python scripts\pubtables_to_yolo.py
+python scripts\train_structure_detector.py
+python scripts\eval_structure_split.py --split val --weights models\structure_best.pt
 ```
 
-Outputs under `outputs/pipeline/<name>/`:
-- `result.json` -- tables, cells, OCR text, row/col indices, relation graph
-- `result.html` -- rendered table
+`eval_structure_split.py` refuses the test split unless you pass `--allow-test`. Headline metric is **TEDS-struct**. The scripts also report TEDS, GriTS-Top/Con/Loc, and exact-match span precision/recall.
 
-Lower-level entry point:
+Same-image baselines on the frozen PubTables test identifiers:
 
 ```powershell
-python -m src.pipeline.full_pipeline --image data\raw\invoice2.jpg --json-out outputs\result.json --html-out outputs\result.html
+python scripts\eval_tatr_split.py --split val
+python scripts\eval_unitable_split.py --split val
 ```
 
-Stages run in order: **table detect -> cell detect -> PaddleOCR per cell -> grid structure + relation graph -> HTML export**.
+## What the accompanying paper reports
 
-## Training (optional)
+On sealed 1,000-table test sets, with official word boxes:
 
-YOLO labels live under `data/table_detection/` and `data/cell_detection/` (images and labels are not shipped in this repo). Layout:
+| System | PubTables-1M TEDS-struct | FinTabNet.c TEDS-struct |
+| --- | ---: | ---: |
+| This pipeline (YOLO11m + frozen decoder) | 0.9671 | 0.9712 |
+| TATR v1.1 | 0.9673 | 0.9709 |
+| TableFormer V1 (Docling accurate) | 0.9629 | 0.9288 |
+| UniTable-Large | 0.9035 | 0.8009 |
 
-```
-data/<dataset>/
-  data.yaml
-  classes.txt
-  images/train|val/
-  labels/train|val/
-```
-
-### 1. Label tables (full pages)
-
-```powershell
-python tools\label_gui.py --mode table
-python scripts\split_train_val.py --dataset table
-python scripts\train_table_detector.py
-copy runs\detect\runs\table\yolo11m_borderless\weights\best.pt models\table_best.pt
-```
-
-### 2. Label cells (cropped tables)
-
-```powershell
-python scripts\prepare_cell_crops.py
-python tools\label_gui.py --mode cell --source data\cell_detection\to_label
-python scripts\split_train_val.py --dataset cell
-python scripts\train_cell_detector.py
-copy runs\detect\runs\cell\yolo11m_cells_borderless\weights\best.pt models\cell_best.pt
-```
-
-### Label format
-
-YOLO `.txt` per image: `class_id x_center y_center width height` (normalized 0-1).
-
-- **Table dataset:** class `0` = table
-- **Cell dataset:** class `0` = cell (one box per logical cell on a cropped table)
-
-Verify annotations:
-
-```powershell
-python scripts\verify_annotations.py --dataset cell --split train --out outputs\verify --limit 50
-```
-
-## Data availability
-
-Two datasets were used in the accompanying paper:
-
-- **Table detection:** 1,421 page images (1,080 train / 341 validation)
-- **Cell detection:** 2,506 table-crop images (1,920 train / 586 validation), mixing public content-tight boxes from ICDAR-2019 cTDaR, VOC, and Roboflow with in-house full grid cells
-
-Public source collections remain available from their original publishers. The assembled splits and in-house invoice images are **not** publicly released because they contain proprietary document layouts. Metrics in the paper were computed on those private validation splits. Data may be shared by the corresponding author on reasonable request where licensing allows.
-
-This repository provides inference and training code plus dataset YAML stubs. Use the pretrained weights in GitHub Releases to run the pipeline without rebuilding datasets.
-
-## Config (`config.yaml`)
-
-| Key                    | Default | Purpose                               |
-| ---------------------- | ------- | ------------------------------------- |
-| `inference.max_tables` | 2       | Max tables per page                   |
-| `table_detector.conf`  | 0.10    | Table confidence threshold            |
-| `cell_detector.conf`   | 0.20    | Cell confidence threshold             |
-| `inference.device`     | 0       | GPU 0. Set `cpu` only when CUDA is unavailable |
-
-Low-confidence fallback runs automatically when nothing passes the threshold.
-
-## Troubleshooting
-
-| Problem                               | Fix                                                                             |
-| ------------------------------------- | ------------------------------------------------------------------------------- |
-| Output `[]`                           | Lower `table_detector.conf`; ensure `models/table_best.pt` exists               |
-| Too many tables detected              | Set `inference.max_tables: 2`                                                   |
-| Few/no cells                          | Lower `cell_detector.conf`; retrain cell model with consistent labels           |
-| Slow training                         | `yolo11m`, `imgsz: 640`, `batch: 1`, `workers: 0`                               |
+The pipeline performs **on par with TATR** in TEDS-struct (differences of ±0.0003), with fewer parameters (20.1M vs 28.8M) and, on PubTables-1M, about 4% of the unique training tables used for the published TATR checkpoint. Location scores use full grid cells from the annotation, not TATR’s published token-hull boxes.
 
 ## Repository layout
 
 | Path | Purpose |
 | ---- | ------- |
-| `src/detection/` | Table and cell YOLO wrappers |
-| `src/ocr/` | Per-cell PaddleOCR |
-| `src/structure/` | Grid decoding and relation graph |
-| `src/export/` | HTML export |
-| `scripts/run_pipeline.py` | End-to-end runner |
-| `tools/label_gui.py` | Simple bbox labeling UI |
+| `src/pubtables/` | Detector I/O, frozen decoder, hybrid merge |
+| `src/eval/` | TEDS, GriTS, span matching, reports |
+| `src/tatr/` | TATR v1.1 evaluation |
+| `src/unitable_eval/` | UniTable-Large evaluation |
+| `scripts/train_structure_detector.py` | YOLO11m training on a frozen list |
+| `scripts/eval_structure_split.py` | Score our detector |
+| `scripts/eval_tatr_split.py` | Score TATR on the same IDs |
+| `scripts/eval_unitable_split.py` | Score UniTable on the same IDs |
+| `data/pubtables/manifests/` | Frozen PubTables table IDs |
+| `data/fintabnet/manifests/` | Frozen FinTabNet.c table IDs |
+| `docs/phase_a/` `docs/phase_b/` | Split and training protocol notes |
+
+## Config (`config.yaml`)
+
+| Key | Role |
+| --- | --- |
+| `pubtables.root` | Local PubTables-1M v1.0 root (`PUBTABLES_ROOT` overrides) |
+| `structure_detector.conf` / `span_conf` | Box / span confidence (frozen at 0.15) |
+| `structure_decoder.*` | Decoder rules frozen on validation |
+| `paths.structure_weights` | Default checkpoint path |
+
+Do not retune decoder or detector thresholds on either test list.
